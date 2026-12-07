@@ -1,5 +1,9 @@
 package com.meditrack.app.ui.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
+import com.meditrack.app.ui.components.icon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -184,6 +188,11 @@ fun ApplicationsDetailSheet(
 @Composable
 private fun MedicineFacts(m: Medicine, treatment: String?, time: String?) {
     val use24h = com.meditrack.app.ui.is24Hour(LocalContext.current)
+    m.photoPath?.let { photo ->
+        Box(Modifier.fillMaxWidth().padding(bottom = 20.dp), contentAlignment = Alignment.Center) {
+            com.meditrack.app.ui.components.MedicinePhoto(photo, 132.dp, m.form.icon())
+        }
+    }
     GroupedSection {
         val rows = buildList {
             if (m.dosage.isNotBlank()) add("Dosage" to m.dosage)

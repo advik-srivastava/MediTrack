@@ -1,5 +1,19 @@
 package com.meditrack.app.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.WbTwilight
+import com.meditrack.app.ui.components.MedicinePhoto
+import com.meditrack.app.ui.components.PremiumBottomSheet
+import com.meditrack.app.ui.components.SheetActionRow
+import com.meditrack.app.ui.components.TileDividerInset
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -95,6 +109,21 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** Times of day offered when a medicine is taken two or three times a day. */
+enum class DayPart(val label: String, val defaultMinute: Int) {
+    MORNING("Morning", 8 * 60),
+    AFTERNOON("Afternoon", 14 * 60),
+    NIGHT("Night", 21 * 60);
+
+    companion object {
+        fun of(minute: Int): DayPart = when {
+            minute < 12 * 60 -> MORNING
+            minute < 17 * 60 -> AFTERNOON
+            else -> NIGHT
+        }
+    }
+}
+
 private val Units = listOf("mg", "mcg", "g", "ml", "IU", "tablet", "capsule", "drop", "puff", "spray", "application", "unit")
 
 /** Form state for adding or editing a medicine. */
@@ -104,7 +133,9 @@ class MedicineEditorViewModel(
     presetTreatmentId: Long?,
 ) : ViewModel() {
     private val repo = container.repository
+    private val appContext = container.appContext
     private var original: Medicine? = null
+    private var saved = false
 
     var loaded by mutableStateOf(medicineId == null)
     var name by mutableStateOf("")
@@ -122,6 +153,16 @@ class MedicineEditorViewModel(
     var endDay by mutableStateOf<Long?>(null)
     var notes by mutableStateOf("")
     var nameTouched by mutableStateOf(false)
+    var photoPath by mutableStateOf<String?>(null)
+    var photoBusy by mutableStateOf(false)
+
+    /** Chosen times of day, in pick order, when taken 2 or 3 times a day. Empty otherwise. */
+    var parts by mutableStateOf<List<DayPart>>(emptyList())
+        private set
+    private var partTimes by mutableStateOf<Map<DayPart, Int>>(emptyMap())
+    val usesDayParts: Boolean get() = times.size in 2..3 && parts.size == times.size
+    /** Rows to show, in the order of the day. */
+    val sortedParts: List<DayPart> get() = parts.sortedBy { it.ordinal }
 
     val treatments: StateFlow<List<Treatment>> = repo.treatments
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -150,6 +191,8 @@ class MedicineEditorViewModel(
                 startDay = m.startDay
                 endDay = m.endDay
                 notes = m.notes
+                photoPath = m.photoPath
+                adoptDayParts()
             }
             loaded = true
         }
@@ -163,6 +206,39 @@ class MedicineEditorViewModel(
         get() = name.isNotBlank() && amountError == null && daysError == null &&
             (scheduleType != ScheduleType.FIXED_TIMES || times.isNotEmpty())
 
+    /** How many times a day: 1, 2, 3, or 4+ (4 and up use plain numbered doses). */
+    fun setFrequency(n: Int) {
+        when (n) {
+            1 -> { times = listOf(times.firstOrNull() ?: 8 * 60); parts = emptyList() }
+            2, 3 -> {
+                parts = if (n == 3) DayPart.entries.toList() else listOf(DayPart.MORNING, DayPart.NIGHT)
+                syncTimesFromParts()
+            }
+            else -> { times = listOf(8 * 60, 12 * 60, 16 * 60, 20 * 60); parts = emptyList() }
+        }
+    }
+
+    /** With two doses, tapping a new time of day swaps out the one picked longest ago. */
+    fun pickPart(p: DayPart) {
+        if (p in parts || times.size !in 2..3) return
+        parts = parts.drop(1) + p
+        syncTimesFromParts()
+    }
+
+    private fun syncTimesFromParts() {
+        times = parts.sortedBy { it.ordinal }.map { partTimes[it] ?: it.defaultMinute }
+    }
+
+    /** For an existing medicine: label its 2 or 3 times as morning, afternoon and night when they fall that way. */
+    private fun adoptDayParts() {
+        if (times.size !in 2..3) return
+        val derived = times.map { DayPart.of(it) }
+        if (derived.distinct().size == times.size) {
+            parts = derived
+            partTimes = derived.zip(times).toMap()
+        }
+    }
+
     fun addTime() {
         val last = times.maxOrNull() ?: (8 * 60 - 6 * 60)
         val next = listOf(8 * 60, 14 * 60, 20 * 60, 22 * 60).firstOrNull { it > last } ?: ((last + 60) % (24 * 60))
@@ -170,11 +246,41 @@ class MedicineEditorViewModel(
     }
 
     fun setTime(index: Int, minute: Int) {
-        times = times.toMutableList().also { it[index] = minute }.distinct().sorted()
+        if (usesDayParts) {
+            val p = sortedParts[index]
+            partTimes = partTimes + (p to minute)
+            syncTimesFromParts()
+        } else {
+            times = times.toMutableList().also { it[index] = minute }.distinct().sorted()
+        }
     }
 
     fun removeTime(index: Int) {
         times = times.toMutableList().also { it.removeAt(index) }
+    }
+
+    fun setPhoto(uri: android.net.Uri) = viewModelScope.launch {
+        photoBusy = true
+        val path = com.meditrack.app.ui.components.MedicinePhotos.import(appContext, uri)
+        photoBusy = false
+        if (path != null) {
+            discardUnsavedPhoto()
+            photoPath = path
+        }
+    }
+
+    fun removePhoto() {
+        discardUnsavedPhoto()
+        photoPath = null
+    }
+
+    /** Deletes a photo taken in this session that hasn't been saved yet. */
+    private fun discardUnsavedPhoto() {
+        if (photoPath != null && photoPath != original?.photoPath) com.meditrack.app.ui.components.MedicinePhotos.delete(photoPath)
+    }
+
+    override fun onCleared() {
+        if (!saved) discardUnsavedPhoto()
     }
 
     fun save(onSaved: () -> Unit) = viewModelScope.launch {
@@ -188,7 +294,7 @@ class MedicineEditorViewModel(
                 form = form,
                 treatmentId = treatmentId,
                 scheduleType = scheduleType,
-                times = if (scheduleType == ScheduleType.FIXED_TIMES) times else emptyList(),
+                times = if (scheduleType == ScheduleType.FIXED_TIMES) times.distinct().sorted() else emptyList(),
                 applicationsPerDay = if (scheduleType == ScheduleType.APPLICATIONS) applications else 0,
                 meal = meal,
                 alarmEnabled = alarm,
@@ -196,18 +302,24 @@ class MedicineEditorViewModel(
                 startDay = startDay,
                 endDay = endDay,
                 notes = notes.trim(),
+                photoPath = photoPath,
             ),
         )
+        saved = true
+        original?.photoPath?.takeIf { it != photoPath }?.let { com.meditrack.app.ui.components.MedicinePhotos.delete(it) }
         onSaved()
     }
 
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
         original?.let { repo.deleteMedicine(it) }
+        saved = true
+        com.meditrack.app.ui.components.MedicinePhotos.delete(photoPath)
+        original?.photoPath?.let { com.meditrack.app.ui.components.MedicinePhotos.delete(it) }
         onDone()
     }
 }
 
-private enum class EditorSheet { FORM, UNIT, TREATMENT, START, END }
+private enum class EditorSheet { FORM, UNIT, TREATMENT, START, END, PHOTO }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -240,6 +352,14 @@ fun MedicineEditorScreen(
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
             if (needsAsk) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else onClose()
         }
+    }
+
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { vm.setPhoto(it) }
+    }
+    var pendingCapture by rememberSaveable { mutableStateOf<android.net.Uri?>(null) }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        pendingCapture?.takeIf { ok }?.let { vm.setPhoto(it) }
     }
 
     LaunchedEffect(vm.loaded) {
@@ -285,6 +405,16 @@ fun MedicineEditorScreen(
                 .padding(horizontal = AppSpacing.screenHorizontal)
                 .padding(top = 8.dp, bottom = 40.dp),
         ) {
+            PhotoPicker(
+                path = vm.photoPath,
+                busy = vm.photoBusy,
+                fallback = vm.form.icon(),
+                onClick = { sheet = EditorSheet.PHOTO },
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 8.dp, bottom = 24.dp),
+            )
+
             // Name and dosage
             GroupedSection {
                 FormTextField(
@@ -356,25 +486,42 @@ fun MedicineEditorScreen(
                 Column(Modifier.animateContentSize(motion.spring<androidx.compose.ui.unit.IntSize>())) {
                     when (vm.scheduleType) {
                         ScheduleType.FIXED_TIMES -> {
-                            vm.times.forEachIndexed { i, minute ->
+                            GroupedDivider()
+                            FrequencyPicker(vm.times.size) { haptics.selection(); vm.setFrequency(it) }
+                            if (vm.usesDayParts) {
                                 GroupedDivider()
-                                TimeRow(
-                                    label = "Dose ${i + 1}",
-                                    time = formatTime(context, minute),
-                                    canRemove = vm.times.size > 1,
-                                    onEdit = { editingTime = i },
-                                    onRemove = { haptics.undo(); vm.removeTime(i) },
-                                )
-                            }
-                            if (vm.times.size < 8) {
-                                GroupedDivider()
-                                ListRow(
-                                    "Add a time",
-                                    icon = Icons.Rounded.Add,
-                                    titleColor = c.accent,
-                                    onClick = { haptics.selection(); vm.addTime() },
-                                    chevron = false,
-                                )
+                                DayPartPicker(vm.parts, needed = vm.times.size) { vm.pickPart(it) }
+                                vm.sortedParts.forEachIndexed { i, part ->
+                                    GroupedDivider()
+                                    TimeRow(
+                                        label = part.label,
+                                        time = formatTime(context, vm.times[i]),
+                                        canRemove = false,
+                                        onEdit = { editingTime = i },
+                                        onRemove = {},
+                                    )
+                                }
+                            } else {
+                                vm.times.forEachIndexed { i, minute ->
+                                    GroupedDivider()
+                                    TimeRow(
+                                        label = if (vm.times.size == 1) "Time" else "Dose ${i + 1}",
+                                        time = formatTime(context, minute),
+                                        canRemove = vm.times.size > 4,
+                                        onEdit = { editingTime = i },
+                                        onRemove = { haptics.undo(); vm.removeTime(i) },
+                                    )
+                                }
+                                if (vm.times.size in 4 until 8) {
+                                    GroupedDivider()
+                                    ListRow(
+                                        "Add a time",
+                                        icon = Icons.Rounded.Add,
+                                        titleColor = c.accent,
+                                        onClick = { haptics.selection(); vm.addTime() },
+                                        chevron = false,
+                                    )
+                                }
                             }
                             GroupedDivider()
                             ToggleRow("Alarm", vm.alarm, { vm.alarm = it }, subtitle = "Sound, vibration and full-screen SOS")
@@ -495,11 +642,38 @@ fun MedicineEditorScreen(
             onConfirm = { vm.endDay = it },
             onDismiss = { sheet = null },
         )
+        EditorSheet.PHOTO -> PremiumBottomSheet(onDismiss = { sheet = null }, title = "Medicine photo") { closer ->
+            Text(
+                "A photo of the strip, box or pill makes it easy to pick the right one when the alarm rings.",
+                style = t.secondary,
+                color = c.textSecondary,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 16.dp),
+            )
+            GroupedSection {
+                SheetActionRow("Take photo", Icons.Outlined.PhotoCamera, {
+                    closer.close {
+                        runCatching {
+                            val uri = com.meditrack.app.ui.components.MedicinePhotos.captureUri(context)
+                            pendingCapture = uri
+                            takePhoto.launch(uri)
+                        }
+                    }
+                })
+                GroupedDivider(TileDividerInset)
+                SheetActionRow("Choose from gallery", Icons.Outlined.PhotoLibrary, {
+                    closer.close { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                })
+                if (vm.photoPath != null) {
+                    GroupedDivider(TileDividerInset)
+                    SheetActionRow("Remove photo", Icons.Outlined.Delete, { closer.close { vm.removePhoto() } }, tint = c.danger)
+                }
+            }
+        }
         null -> Unit
     }
     editingTime?.let { index ->
         TimePickerSheet(
-            title = "Dose ${index + 1}",
+            title = if (vm.usesDayParts) vm.sortedParts[index].label else if (vm.times.size == 1) "Time" else "Dose ${index + 1}",
             initialMinute = vm.times.getOrElse(index) { 8 * 60 },
             onConfirm = { vm.setTime(index, it) },
             onDismiss = { editingTime = null },
@@ -594,5 +768,118 @@ private fun DaysOfWeekPicker(mask: Int, onChange: (Int) -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PhotoPicker(path: String?, busy: Boolean, fallback: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = MediTrackTheme.colors
+    val t = MediTrackTheme.type
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(112.dp)
+                .appClickable(onClick, onClickLabel = if (path == null) "Add a photo of this medicine" else "Change photo"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (path != null) {
+                MedicinePhoto(path, 112.dp, fallback)
+            } else {
+                // Dashed ring invites a tap without looking like an error.
+                androidx.compose.foundation.Canvas(Modifier.size(112.dp)) {
+                    drawCircle(c.accentSoft)
+                    drawCircle(
+                        c.accent.copy(alpha = 0.55f),
+                        radius = size.minDimension / 2f - 2.dp.toPx(),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 1.5.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
+                        ),
+                    )
+                }
+                Icon(Icons.Outlined.AddAPhoto, null, tint = c.accent, modifier = Modifier.size(34.dp))
+            }
+            if (busy) {
+                Box(Modifier.size(112.dp).clip(AppShapes.pill).background(c.background.copy(alpha = 0.6f)))
+            }
+            // Small edit badge on the rim.
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(34.dp)
+                    .clip(AppShapes.pill)
+                    .background(c.background)
+                    .padding(3.dp)
+                    .clip(AppShapes.pill)
+                    .background(c.accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (path == null) Icons.Rounded.Add else Icons.Outlined.Edit, null, tint = c.onAccent, modifier = Modifier.size(16.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(if (path == null) "Add photo" else "Change photo", style = t.secondaryMedium, color = c.accent)
+    }
+}
+
+@Composable
+private fun FrequencyPicker(count: Int, onSelect: (Int) -> Unit) {
+    val c = MediTrackTheme.colors
+    val t = MediTrackTheme.type
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
+        Text("How many times a day", style = t.secondary, color = c.textSecondary)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(1 to "1", 2 to "2", 3 to "3", 4 to "4+").forEach { (n, label) ->
+                val selected = if (n == 4) count >= 4 else count == n
+                SelectableChip(label, selected, { if (!(n == 4 && count >= 4)) onSelect(n) }, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayPartPicker(parts: List<DayPart>, needed: Int, onPick: (DayPart) -> Unit) {
+    val c = MediTrackTheme.colors
+    val t = MediTrackTheme.type
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
+        Text(
+            if (needed == 3) "Morning, afternoon and night" else "When do you take it? Pick 2",
+            style = t.secondary,
+            color = c.textSecondary,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            DayPart.entries.forEach { p ->
+                val icon = when (p) {
+                    DayPart.MORNING -> Icons.Outlined.WbTwilight
+                    DayPart.AFTERNOON -> Icons.Outlined.WbSunny
+                    DayPart.NIGHT -> Icons.Outlined.Bedtime
+                }
+                DayPartChip(p.label, icon, p in parts, { onPick(p) }, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayPartChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = MediTrackTheme.colors
+    val t = MediTrackTheme.type
+    val haptics = MediTrackTheme.haptics
+    val motion = MediTrackTheme.motion
+    val bg by androidx.compose.animation.animateColorAsState(if (selected) c.accent else c.fill, motion.tween(180), label = "part")
+    val fg by androidx.compose.animation.animateColorAsState(if (selected) c.onAccent else c.textPrimary, motion.tween(180), label = "partText")
+    Column(
+        modifier
+            .clip(AppShapes.control)
+            .background(bg)
+            .toggleable(selected, role = Role.Checkbox, interactionSource = null, indication = null) { haptics.selection(); onClick() }
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = t.captionMedium, color = fg)
     }
 }

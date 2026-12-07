@@ -17,6 +17,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val database: AppDatabase by lazy { AppDatabase.build(context) }
     val scheduler = AlarmScheduler(context) { database }

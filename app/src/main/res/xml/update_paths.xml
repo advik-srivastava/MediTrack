@@ -2,4 +2,6 @@
 <paths>
     <external-files-path name="updates" path="updates/" />
     <files-path name="updates_internal" path="updates/" />
+    <!-- Camera writes the medicine photo here before it's shrunk and moved to files/photos. -->
+    <cache-path name="capture" path="capture/" />
 </paths>

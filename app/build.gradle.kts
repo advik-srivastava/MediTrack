@@ -15,8 +15,8 @@ android {
         applicationId = "com.meditrack.app"
         minSdk = 21
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -100,6 +100,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.haze)
 
     testImplementation(libs.junit)

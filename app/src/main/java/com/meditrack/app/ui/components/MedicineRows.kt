@@ -125,6 +125,9 @@ fun MedicineRow(
             contentDescription = listOfNotNull(name, time).joinToString(", "),
         )
         Spacer(Modifier.width(6.dp))
+        item.medicine.photoPath?.let { photo ->
+            MedicinePhoto(photo, 40.dp, item.medicine.form.icon(), Modifier.padding(end = 12.dp))
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 name,
@@ -181,6 +184,9 @@ fun ApplicationsRow(
             contentDescription = name,
         )
         Spacer(Modifier.width(6.dp))
+        item.medicine.photoPath?.let { photo ->
+            MedicinePhoto(photo, 40.dp, item.medicine.form.icon(), Modifier.padding(end = 12.dp))
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 name,

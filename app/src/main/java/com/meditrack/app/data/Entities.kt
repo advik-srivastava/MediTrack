@@ -92,6 +92,8 @@ data class Medicine(
     val alarmEnabled: Boolean = true,
     val archived: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Absolute path of a small JPEG in app-private storage, so the pill is easy to recognise. */
+    val photoPath: String? = null,
 ) {
     companion object {
         const val EVERY_DAY = 0b1111111

@@ -50,7 +50,7 @@ class ScreenshotTest {
         val neuro = repo.saveTreatment(Treatment(name = "Migraine care", category = TreatmentCategory.NEUROLOGY, doctor = "Dr. Mehta", startDay = today - 20))
         val eye = repo.saveTreatment(Treatment(name = "Dry eye", category = TreatmentCategory.EYE, doctor = "Dr. Iyer", startDay = today - 10))
         val skin = repo.saveTreatment(Treatment(name = "Eczema", category = TreatmentCategory.SKIN, startDay = today - 5))
-        val topi = repo.saveMedicine(Medicine(treatmentId = neuro, name = "Topiramate", dosage = "25 mg", meal = MealInstruction.AFTER_MEAL, times = listOf(8 * 60, 20 * 60), startDay = today - 20))
+        val topi = repo.saveMedicine(Medicine(treatmentId = neuro, name = "Topiramate", dosage = "25 mg", meal = MealInstruction.AFTER_MEAL, times = listOf(8 * 60, 20 * 60), startDay = today - 20, photoPath = samplePhoto(app)))
         repo.saveMedicine(Medicine(treatmentId = neuro, name = "Magnesium", dosage = "250 mg", meal = MealInstruction.WITH_MEAL, times = listOf(13 * 60), startDay = today - 20))
         repo.saveMedicine(Medicine(name = "Vitamin D3", dosage = "1000 IU", scheduleType = ScheduleType.ONCE_DAILY, startDay = today - 20))
         val drops = repo.saveMedicine(Medicine(treatmentId = eye, name = "Lubricating drops", dosage = "1 drop", form = MedicineForm.DROPS, scheduleType = ScheduleType.APPLICATIONS, applicationsPerDay = 4, startDay = today - 10))
@@ -62,6 +62,24 @@ class ScreenshotTest {
             db.upsert(DoseLog(medicineId = topi, epochDay = today - d, slot = 8 * 60, status = DoseStatus.TAKEN))
             if (d != 3) db.upsert(DoseLog(medicineId = topi, epochDay = today - d, slot = 20 * 60, status = DoseStatus.TAKEN))
         }
+    }
+
+    /** A stand-in "photo": a blister strip with two white tablets. */
+    private fun samplePhoto(context: android.content.Context): String {
+        val bmp = android.graphics.Bitmap.createBitmap(400, 400, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(bmp)
+        cv.drawColor(0xFF9FB8D0.toInt())
+        val foil = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE3E8EE.toInt() }
+        cv.drawRoundRect(60f, 90f, 340f, 310f, 36f, 36f, foil)
+        val pill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+        val shade = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x22000000 }
+        listOf(150f, 250f).forEach { x ->
+            cv.drawCircle(x + 4f, 204f, 46f, shade)
+            cv.drawCircle(x, 200f, 46f, pill)
+        }
+        val f = java.io.File(java.io.File(context.filesDir, "photos").apply { mkdirs() }, "sample.jpg")
+        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+        return f.absolutePath
     }
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
@@ -150,6 +168,19 @@ class ScreenshotTest {
         compose.onNodeWithContentDescription("Add medicine").performClick()
         awaitText("New medicine")
         shot("09_add_medicine_light")
+        compose.onNodeWithText("2").performClick()
+        compose.onNodeWithText("How many times a day").performTouchInput { swipeUp() }
+        shot("19_schedule_two_doses")
+        compose.onNodeWithText("3").performClick()
+        shot("20_schedule_three_doses")
+        compose.onNodeWithText("4+").performClick()
+        shot("21_schedule_four_doses")
+        compose.onNodeWithText("Cancel").performClick()
+        awaitText("Pending")
+        compose.onAllNodesWithText("Topiramate")[0].performClick()
+        awaitText("Mark as not taken")
+        compose.waitForIdle(); compose.mainClock.advanceTimeBy(1500)
+        com.github.takahirom.roborazzi.captureScreenRoboImage("screenshots/22_dose_detail_photo.png")
     }
 
     @Test

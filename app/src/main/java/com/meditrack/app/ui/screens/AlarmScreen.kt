@@ -1,5 +1,6 @@
 package com.meditrack.app.ui.screens
 
+import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -261,6 +262,9 @@ private fun AlarmDoseRow(dose: DoseItem, nowMinute: Int, use24h: Boolean, onTogg
             contentDescription = dose.medicine.name,
         )
         Spacer(Modifier.width(6.dp))
+        dose.medicine.photoPath?.let { photo ->
+            com.meditrack.app.ui.components.MedicinePhoto(photo, 48.dp, Icons.Rounded.Medication, Modifier.padding(end = 12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(dose.medicine.name, style = t.headline, color = if (dose.isResolved) c.textSecondary else c.textPrimary)
             val detail = dose.medicine.detailLine()
