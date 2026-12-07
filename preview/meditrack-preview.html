@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MediTrack – interactive preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@200..700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; gap: 40px; flex-wrap: wrap;
+         background: #D9D9DE; font-family: Inter, system-ui, sans-serif; padding: 24px; }
+  .side { max-width: 280px; color: #1c1c1e; font-size: 14px; line-height: 1.5; }
+  .side h1 { font-size: 22px; margin: 0 0 8px; }
+  .side ul { padding-left: 18px; margin: 8px 0; }
+  .phone { width: 390px; height: 844px; border-radius: 48px; overflow: hidden; position: relative; flex: none;
+           box-shadow: 0 0 0 10px #111, 0 30px 60px rgba(0,0,0,.35); }
+  #app { position: absolute; inset: 0; overflow: hidden; transition: background .3s, color .3s; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; padding: 0 20px 120px; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  button { font: inherit; cursor: pointer; color: inherit; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #0062CC; outline-offset: 2px; }
+  .press { transition: transform .15s; } .press:active { transform: scale(.96); }
+  .t-caption { font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+  .t-large { margin: 2px 0 0; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -.02em; }
+  .sec-h { margin: 24px 0 8px 4px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .card { border-radius: 20px; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; }
+  .tile { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex: none; }
+  .name { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+  .sub { font-size: 14px; margin-top: 2px; }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .chk { width: 44px; height: 44px; border: none; background: none; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; }
+  .chk span { width: 30px; height: 30px; border-radius: 15px; border: 2px solid; display: flex; align-items: center; justify-content: center; transition: all .25s; }
+  .ico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .circle-btn { width: 44px; height: 44px; border-radius: 22px; border: none; display: flex; align-items: center; justify-content: center; }
+  nav { position: absolute; left: 0; right: 0; bottom: 0; height: 84px; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: 22px; }
+  nav button { border: none; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; }
+  .seg { display: flex; padding: 2px; border-radius: 10px; }
+  .seg button { flex: 1; border: none; background: transparent; padding: 7px 4px; border-radius: 8px; font-size: 14px; }
+  .switch { width: 51px; height: 31px; border-radius: 16px; border: none; padding: 2px; position: relative; flex: none; transition: background .25s; }
+  .switch i { display: block; width: 27px; height: 27px; border-radius: 14px; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: transform .25s; }
+  .chip { border: none; border-radius: 18px; padding: 8px 14px; font-size: 15px; min-height: 36px; }
+  .overlay { position: absolute; inset: 0; z-index: 20; animation: rise .3s ease-out; }
+  @keyframes rise { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes pulse { 0% { transform: scale(1); opacity: .5; } 100% { transform: scale(1.8); opacity: 0; } }
+  .pulse { position: absolute; inset: 0; border-radius: 50%; animation: pulse 1.6s ease-out infinite; }
+  .toast { position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%); z-index: 40; padding: 12px 18px; border-radius: 22px;
+           background: rgba(28,28,30,.94); color: #fff; font-size: 14px; white-space: nowrap; animation: rise .25s; }
+  input.field { width: 100%; border: none; outline: none; background: transparent; font: inherit; font-size: 17px; padding: 4px 0 0; }
+  .no-motion *, .no-motion *::before { transition: none !important; animation: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>MediTrack preview</h1>
+  This is a clickable HTML mock of the Android app's design. It runs in the browser, so alarms, sound and saved data are simulated.
+  <ul>
+    <li>Tap the circles to mark doses taken. The ring updates.</li>
+    <li>Use + to add a medicine.</li>
+    <li>Settings: switch Light/Dark, OLED/Graphite and accent colour.</li>
+    <li>Settings → Test alarm opens the SOS alarm screen.</li>
+  </ul>
+</div>
+<div class="phone"><div id="app"></div></div>
+
+<script>
+const P = {
+  today: 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9 15l2 2 4-4',
+  pill: 'M10.5 20.5a5 5 0 0 1-7-7l6-6a5 5 0 0 1 7 7zM8.5 8.5l7 7',
+  history: 'M5 20v-6M12 20V5M19 20v-10M3 20h18',
+  settings: 'M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4',
+  bolt: 'M13 3L5 14h6l-1 7 8-11h-6z',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  drop: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z',
+  plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', check: 'M5 12.5l4.5 4.5L19 7',
+  right: 'M9 6l6 6-6 6', left: 'M15 6l-6 6 6 6',
+  bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0',
+};
+const ACC = { emerald: ['#1E7B34','#30D158'], ocean: ['#0062CC','#409CFF'], amethyst: ['#8944AB','#DA8FFF'],
+  rose: ['#C8174C','#FF6482'], sky: ['#0071A4','#64D2FF'], amber: ['#9A5A00','#FFB340'], graphite: ['#545458','#AEAEB2'] };
+const TR = {
+  mig: { name: 'Migraine care', doctor: 'Dr. Meera Iyer', cat: 'Neurology', hue: 'amethyst', icon: P.bolt, since: 'Since 2 Nov' },
+  eye: { name: 'Dry eye', doctor: 'Dr. Arjun Mehta', cat: 'Eye', hue: 'sky', icon: P.eye, since: 'Since 18 Nov' },
+  ecz: { name: 'Eczema', doctor: 'Dr. Kavya Nair', cat: 'Skin', hue: 'rose', icon: P.drop, since: 'Since 25 Oct' },
+  gen: { name: 'General', doctor: 'Self care', cat: 'General', hue: 'graphite', icon: P.pill, since: 'Ongoing' },
+};
+const MEDS = [
+  { id: 'm1', name: 'Sumatriptan', detail: '50 mg · 1 tablet · After meal', time: '08:00', sec: 'Morning', tr: 'mig' },
+  { id: 'm2', name: 'Vitamin D3', detail: '1000 IU · 1 capsule · With meal', time: '09:00', sec: 'Morning', tr: 'gen' },
+  { id: 'm3', name: 'Artificial tears', detail: '1 drop · Both eyes', time: '14:00', sec: 'Afternoon', tr: 'eye' },
+  { id: 'm4', name: 'Propranolol', detail: '40 mg · 1 tablet · Any time', time: '20:00', sec: 'Evening', tr: 'mig' },
+  { id: 'm5', name: 'Cetirizine', detail: '10 mg · 1 tablet · Bedtime', time: '22:00', sec: 'Evening', tr: 'ecz' },
+  { id: 'm6', name: 'Omega-3', detail: '1 capsule · With meal', time: 'Any time', sec: 'Once daily', tr: 'gen' },
+];
+const blankForm = () => ({ name: '', dose: '', kind: 'Tablet', meal: 'After meal', times: ['08:00'], adv: false, alarm: true, days: [1,1,1,1,1,1,1] });
+const S = { tab: 'today', overlay: '', trKey: 'mig', taken: { m1: 1, m2: 1, m6: 1 }, apps: 2, extra: [],
+  mode: 'system', darkStyle: 'oled', accent: 'emerald', haptics: true, motion: true, reduceT: false, toast: '', form: blankForm() };
+let toastTimer;
+
+const ic = (d, size = 22, sw = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" class="ico" style="stroke-width:${sw}"><path d="${d}"/></svg>`;
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+const byTime = (a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0;
+
+function colors() {
+  const dark = S.mode === 'dark', g = dark && S.darkStyle === 'graphite', k = dark ? 1 : 0;
+  return { dark, k, bg: dark ? (g ? '#1C1C1E' : '#000') : '#F2F2F7', card: dark ? (g ? '#2C2C2E' : '#1C1C1E') : '#FFF',
+    text: dark ? '#FFF' : '#000', sec: dark ? '#AEAEB2' : '#6C6C70', sep: dark ? '#38383A' : '#E5E5EA', fill: dark ? '#3A3A3C' : '#E5E5EA',
+    ring: '#8E8E93', acc: ACC[S.accent][k], on: dark ? '#000' : '#FFF', segSel: dark ? '#636366' : '#FFF',
+    nav: S.reduceT ? (dark ? (g ? '#2C2C2E' : '#1C1C1E') : '#F9F9FB') : (dark ? 'rgba(28,28,30,.72)' : 'rgba(249,249,251,.78)') };
+}
+
+function say(t) { S.toast = t; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = ''; render(); }, 2200); }
+const A = {
+  toggle: id => { if (S.taken[id]) delete S.taken[id]; else S.taken[id] = 1; },
+  tab: t => { S.tab = t; S.overlay = ''; },
+  open: o => { S.overlay = o; if (o === 'add') S.form = blankForm(); },
+  close: () => { S.overlay = ''; },
+  detail: k => { S.overlay = 'detail'; S.trKey = k; },
+  apps: d => { S.apps = Math.max(0, Math.min(4, S.apps + d)); },
+  markAll: () => { all().forEach(m => S.taken[m.id] = 1); S.apps = 4; setTimeout(() => say('All doses marked as taken'), 0); },
+  set: (k, v) => { S[k] = v; },
+  flip: k => { S[k] = !S[k]; },
+  restore: () => { Object.assign(S, { mode: 'system', darkStyle: 'oled', accent: 'emerald', haptics: true, motion: true, reduceT: false }); setTimeout(() => say('Appearance restored to defaults'), 0); },
+  form: (k, v) => { S.form[k] = v; },
+  day: i => { S.form.days[i] = S.form.days[i] ? 0 : 1; },
+  rmTime: t => { if (S.form.times.length > 1) S.form.times = S.form.times.filter(x => x !== t); },
+  addTime: () => { const n = ['08:00','14:00','20:00','22:00','12:00'].find(x => !S.form.times.includes(x)); if (n) S.form.times = S.form.times.concat(n).sort(); },
+  save: () => {
+    const f = S.form, name = f.name.trim();
+    if (!name) { setTimeout(() => say('Add a medicine name first'), 0); return; }
+    const sec = h => h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening', stamp = Date.now();
+    f.times.forEach((t, j) => S.extra.push({ id: 'x' + stamp + j, name, detail: (f.dose.trim() || '1 dose') + ' · ' + f.kind + ' · ' + f.meal, time: t, sec: sec(parseInt(t, 10)), tr: 'gen' }));
+    S.overlay = ''; S.tab = 'today'; setTimeout(() => say(name + ' added to Today'), 0);
+  },
+  take: id => { S.taken[id] = 1; S.overlay = ''; const m = all().find(x => x.id === id); setTimeout(() => say(m.name + ' marked as taken'), 0); },
+  snooze: () => { S.overlay = ''; setTimeout(() => say('Snoozed for 10 minutes'), 0); },
+  dismiss: () => { S.overlay = ''; setTimeout(() => say('Sound off. The dose stays in Today'), 0); },
+};
+function act(name, ...args) { A[name](...args); render(); }
+const all = () => MEDS.concat(S.extra);
+
+function stats() {
+  const list = all(), takenFixed = list.filter(m => S.taken[m.id]).length;
+  const total = list.length + 4, done = takenFixed + S.apps;
+  const next = list.filter(m => !S.taken[m.id] && m.time !== 'Any time').sort(byTime)[0];
+  return { total, done, p: done / total, next };
+}
+
+function doseRow(m, i, c) {
+  const t = TR[m.tr], done = !!S.taken[m.id], cc = ACC[t.hue][c.k];
+  return `<div class="row" style="border-top:${i ? '0.5px solid ' + c.sep : 'none'}">
+    <div class="tile" style="background:${cc}26;color:${cc}">${ic(t.icon)}</div>
+    <div style="flex:1;min-width:0;opacity:${done ? .55 : 1};transition:opacity .25s">
+      <div class="name">${esc(m.name)}</div><div class="sub" style="color:${c.sec}">${esc(m.detail)}</div></div>
+    <div class="tnum" style="font-size:15px;color:${done ? c.acc : c.sec};font-weight:500">${m.time}</div>
+    <button class="chk press" aria-pressed="${done}" aria-label="${done ? 'Undo ' : 'Mark taken: '}${esc(m.name)}" onclick="act('toggle','${m.id}')">
+      <span style="border-color:${done ? c.acc : c.ring};background:${done ? c.acc : 'transparent'};color:${done ? c.on : 'transparent'}">${ic(P.check, 18, 2.8)}</span></button>
+  </div>`;
+}
+
+function appsCard(c) {
+  const cc = ACC.rose[c.k];
+  const dots = [0,1,2,3].map(i => `<span style="width:10px;height:10px;border-radius:5px;background:${i < S.apps ? c.acc : c.fill};transition:background .25s"></span>`).join('');
+  const stepBtn = (d, label, icon, dis) => `<button class="circle-btn press" aria-label="${label}" ${dis ? 'disabled' : ''} onclick="act('apps',${d})" style="width:40px;height:40px;background:${c.fill};opacity:${dis ? .4 : 1}">${ic(icon, 18, 2.4)}</button>`;
+  return `<h2 class="sec-h" style="color:${c.sec}">Multiple applications</h2>
+  <div class="card row" style="background:${c.card};padding:16px">
+    <div class="tile" style="background:${cc}26;color:${cc}">${ic(P.drop)}</div>
+    <div style="flex:1;min-width:0"><div class="name">Moisturising cream</div>
+      <div class="sub tnum" style="color:${c.sec}">${S.apps} of 4 applications</div>
+      <div style="display:flex;gap:6px;margin-top:8px" aria-hidden="true">${dots}</div></div>
+    ${stepBtn(-1, 'Remove an application', P.minus, S.apps === 0)}${stepBtn(1, 'Log an application', P.plus, S.apps === 4)}
+  </div>`;
+}
+
+function header(c, caption, title, plusAction) {
+  return `<div style="display:flex;align-items:flex-end;justify-content:space-between;padding-top:56px">
+    <div><div class="t-caption" style="color:${c.sec}">${caption}</div><h1 class="t-large">${title}</h1></div>
+    ${plusAction ? `<button class="circle-btn press" aria-label="Add medicine" onclick="act('open','add')" style="background:${c.acc};color:${c.on}">${ic(P.plus, 22, 2.4)}</button>` : ''}
+  </div>`;
+}
+
+function today(c) {
+  const st = stats(), C = 282.74;
+  const sections = ['Morning','Afternoon','Evening','Once daily'].map(title => {
+    const items = all().filter(m => m.sec === title).sort(byTime);
+    return items.length ? `<h2 class="sec-h" style="color:${c.sec}">${title}</h2><div class="card" style="background:${c.card}">${items.map((m, i) => doseRow(m, i, c)).join('')}</div>` : '';
+  }).join('');
+  const nextText = st.next ? `Next: ${esc(st.next.name)} at ${st.next.time}` : 'Only flexible doses left today.';
+  const allDone = st.done === st.total, pct = Math.round(st.p * 100), ringCol = allDone ? c.acc : c.acc;
+  const pending = st.total - st.done;
+  const stat = (n, label, dot) => `<div style="display:flex;align-items:center;gap:8px"><span style="width:8px;height:8px;border-radius:4px;background:${dot}"></span><span class="tnum" style="font-size:16px;font-weight:600">${n}</span><span style="font-size:14px;color:${c.sec}">${label}</span></div>`;
+  return header(c, 'Monday, 7 December', 'Today', true) + `
+  <div class="card" style="background:${c.card};margin-top:20px;padding:20px;box-shadow:0 1px 2px rgba(0,0,0,${c.dark ? 0 : .04}),0 8px 24px rgba(0,0,0,${c.dark ? 0 : .05})">
+   <div style="display:flex;gap:20px;align-items:center">
+    <div style="position:relative;width:108px;height:108px;flex:none">
+      <svg width="108" height="108" viewBox="0 0 108 108" aria-hidden="true">
+        <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${ringCol}" stop-opacity=".55"/><stop offset="1" stop-color="${ringCol}"/></linearGradient></defs>
+        <circle cx="54" cy="54" r="45" style="fill:none;stroke:${ringCol};stroke-opacity:.14;stroke-width:9"/>
+        <circle cx="54" cy="54" r="45" transform="rotate(-90 54 54)" style="fill:none;stroke:url(#rg);stroke-width:9;stroke-linecap:round;stroke-dasharray:${C};stroke-dashoffset:${(C * (1 - st.p)).toFixed(2)};transition:stroke-dashoffset .4s cubic-bezier(.2,.8,.2,1)"/></svg>
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center">
+        ${allDone
+          ? `<div style="width:52px;height:52px;border-radius:26px;background:${c.acc};color:${c.on};display:flex;align-items:center;justify-content:center;animation:rise .3s">${ic(P.check, 30, 3)}</div>`
+          : `<div class="tnum" style="display:flex;align-items:flex-end"><span style="font-size:26px;line-height:30px;font-weight:700;letter-spacing:-.02em">${pct}</span><span style="font-size:13px;font-weight:600;color:${c.sec};margin:0 0 4px 1px">%</span></div>`}
+      </div>
+    </div>
+    <div style="flex:1;min-width:0">
+      <div style="font-size:13px;font-weight:600;color:${allDone ? c.acc : c.sec}">${allDone ? 'All done' : "Today's progress"}</div>
+      <div class="tnum" style="font-size:36px;line-height:40px;font-weight:700;letter-spacing:-.02em;margin-top:2px">${st.done}<span style="font-size:22px;color:${c.sec};font-weight:600"> / ${st.total}</span></div>
+      <div style="font-size:14px;color:${c.sec};margin-top:2px;line-height:19px">${allDone ? 'Every dose is logged. Nice work.' : nextText}</div>
+    </div>
+   </div>
+   <div style="height:.5px;background:${c.sep};margin:18px 0 14px"></div>
+   <div style="display:flex;justify-content:space-between;align-items:center">
+     ${stat(st.done, 'Taken', c.acc)}${stat(pending, 'Pending', c.acc + '8C')}
+     ${allDone ? '' : `<button class="press" onclick="act('markAll')" style="border:none;border-radius:16px;padding:7px 14px;min-height:34px;background:${c.acc}1F;color:${c.acc};font-size:14px;font-weight:600">Mark all</button>`}
+   </div>
+  </div>${sections}${appsCard(c)}`;
+}
+
+function treatments(c) {
+  const keys = ['mig','eye','ecz'].concat(all().some(m => m.tr === 'gen') ? ['gen'] : []);
+  return header(c, '4 active plans', 'Treatments', true) + '<div style="display:flex;flex-direction:column;gap:12px;margin-top:20px">' + keys.map(key => {
+    const t = TR[key], ms = all().filter(m => m.tr === key), cc = ACC[t.hue][c.k];
+    let n = ms.length, d = ms.filter(m => S.taken[m.id]).length; if (key === 'ecz') { n += 4; d += S.apps; }
+    const count = ms.length + (key === 'ecz' ? 1 : 0);
+    return `<button class="card press" onclick="act('detail','${key}')" style="background:${c.card};border:none;text-align:left;padding:16px;display:block;width:100%">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div class="tile" style="width:44px;height:44px;background:${cc}26;color:${cc}">${ic(t.icon)}</div>
+        <div style="flex:1;min-width:0"><div class="name">${t.name}</div><div class="sub" style="color:${c.sec}">${t.doctor} · ${t.cat}</div></div>
+        <span style="color:${c.ring}">${ic(P.right, 20)}</span></div>
+      <div style="display:flex;justify-content:space-between;margin-top:14px;font-size:13px;color:${c.sec}" class="tnum"><span>${count} medicine${count === 1 ? '' : 's'}</span><span>${d} of ${n} today</span></div>
+      <div style="height:6px;border-radius:3px;background:${c.fill};margin-top:6px;overflow:hidden"><div style="height:100%;width:${Math.round(100 * d / Math.max(n, 1))}%;background:${cc};border-radius:3px;transition:width .3s"></div></div>
+    </button>`;
+  }).join('') + '</div>';
+}
+
+function detail(c) {
+  const t = TR[S.trKey], cc = ACC[t.hue][c.k], rows = all().filter(m => m.tr === S.trKey).sort(byTime);
+  const info = [['Doctor', t.doctor], ['Category', t.cat], ['Started', t.since]].map(([a, b], i) =>
+    `<div class="row" style="padding:13px 16px;border-top:${i ? '0.5px solid ' + c.sep : 'none'};justify-content:space-between"><span style="font-size:16px">${a}</span><span style="font-size:16px;color:${c.sec}">${b}</span></div>`).join('');
+  return `<div style="padding-top:52px"><button class="press" onclick="act('close')" style="border:none;background:none;color:${c.acc};display:flex;align-items:center;gap:2px;padding:8px 0;font-size:17px;min-height:44px">${ic(P.left, 22, 2.4)}Treatments</button></div>
+  <div style="display:flex;align-items:center;gap:14px;margin-top:4px">
+    <div class="tile" style="width:56px;height:56px;border-radius:16px;background:${cc}26;color:${cc}">${ic(t.icon, 28)}</div>
+    <h1 class="t-large" style="margin:0">${t.name}</h1></div>
+  <div class="card" style="background:${c.card};margin-top:20px">${info}</div>
+  <h2 class="sec-h" style="color:${c.sec}">Medicines</h2>
+  ${rows.length ? `<div class="card" style="background:${c.card}">${rows.map((m, i) => doseRow(m, i, c)).join('')}</div>` : ''}
+  ${S.trKey === 'ecz' ? appsCard(c).replace(/<h2[^>]*>.*?<\/h2>/, '<div style="height:12px"></div>') : ''}
+  <button class="press" onclick="act('open','add')" style="margin-top:16px;width:100%;min-height:50px;border:none;border-radius:14px;background:${c.card};color:${c.acc};font-size:17px;font-weight:600">Add medicine to ${t.name}</button>`;
+}
+
+function history(c) {
+  const st = stats(), vals = [1, .86, 1, .71, 1, .86, st.p], letters = ['T','W','T','F','S','S','M'];
+  const avg = Math.round(vals.reduce((a, b) => a + b, 0) / 7 * 100);
+  const bars = vals.map((v, i) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:8px">
+    <div style="height:96px;display:flex;align-items:flex-end;width:100%;justify-content:center"><div style="width:22px;height:${Math.max(4, Math.round(v * 96))}px;border-radius:6px;background:${i === 6 ? c.acc : c.acc + '59'};transition:height .3s"></div></div>
+    <span style="font-size:12px;color:${i === 6 ? c.text : c.sec};font-weight:${i === 6 ? 700 : 500}">${letters[i]}</span></div>`).join('');
+  const days = [['Today', 'Mon 7 Dec', st.done, st.total], ['Yesterday', 'Sun 6 Dec', 6, 7], ['Saturday', '5 Dec', 7, 7], ['Friday', '4 Dec', 5, 7], ['Thursday', '3 Dec', 7, 7]];
+  const warn = c.dark ? '#FFB340' : '#9A5A00';
+  const list = days.map(([d, date, a, b], i) => { const full = a === b, col = full ? c.acc : warn;
+    return `<div class="row" style="padding:13px 16px;border-top:${i ? '0.5px solid ' + c.sep : 'none'}">
+      <div style="flex:1"><div style="font-size:17px;font-weight:600">${d}</div><div class="sub tnum" style="color:${c.sec}">${date} · ${a} of ${b} taken</div></div>
+      <span class="tnum" style="font-size:13px;font-weight:600;padding:4px 10px;border-radius:12px;background:${col}22;color:${col}">${Math.round(100 * a / b)}%</span></div>`; }).join('');
+  return header(c, 'Last 7 days', 'History', false) + `
+  <div class="card" style="background:${c.card};margin-top:20px;padding:20px">
+    <div style="font-size:13px;color:${c.sec};font-weight:600">Average adherence</div>
+    <div class="tnum" style="font-size:34px;font-weight:700;letter-spacing:-.02em">${avg}%</div>
+    <div style="display:flex;margin-top:12px" aria-hidden="true">${bars}</div></div>
+  <h2 class="sec-h" style="color:${c.sec}">Recent days</h2><div class="card" style="background:${c.card}">${list}</div>`;
+}
+
+function settings(c) {
+  const seg = (opts, cur, key) => `<div class="seg" style="background:${c.fill}">${opts.map(([v, l]) =>
+    `<button aria-pressed="${cur === v}" onclick="act('set','${key}','${v}')" style="background:${cur === v ? c.segSel : 'transparent'};font-weight:${cur === v ? 600 : 500};box-shadow:${cur === v && !c.dark ? '0 1px 3px rgba(0,0,0,.12)' : 'none'}">${l}</button>`).join('')}</div>`;
+  const swatches = Object.keys(ACC).map(key => { const sel = S.accent === key, col = ACC[key][c.k];
+    return `<button class="press" aria-label="${key[0].toUpperCase() + key.slice(1)}" aria-pressed="${sel}" onclick="act('set','accent','${key}')" style="width:36px;height:36px;border-radius:18px;border:none;background:${col};color:${c.dark ? '#000' : '#fff'};display:flex;align-items:center;justify-content:center;box-shadow:${sel ? `0 0 0 3px ${c.card},0 0 0 5px ${col}` : 'none'}">${sel ? ic(P.check, 18, 3) : ''}</button>`; }).join('');
+  const sw = (key, label, hint, i) => { const on = S[key];
+    return `<div class="row" style="padding:12px 16px;border-top:${i ? '0.5px solid ' + c.sep : 'none'}">
+      <div style="flex:1"><div style="font-size:16px">${label}</div><div style="font-size:13px;color:${c.sec};margin-top:2px">${hint}</div></div>
+      <button class="switch" role="switch" aria-checked="${on}" aria-label="${label}" onclick="act('flip','${key}')" style="background:${on ? c.acc : (c.dark ? '#39393D' : '#E1E1E6')}"><i style="transform:translateX(${on ? 20 : 0}px)"></i></button></div>`; };
+  const line = (label, value, i, onclick, color) => `<button onclick="${onclick || ''}" class="row" style="width:100%;border:none;background:none;text-align:left;padding:13px 16px;border-top:${i ? '0.5px solid ' + c.sep : 'none'};min-height:50px">
+      <span style="flex:1;font-size:16px;color:${color || c.text}">${label}</span><span style="font-size:16px;color:${c.sec}">${value}</span><span style="color:${c.ring}">${ic(P.right, 18)}</span></button>`;
+  return header(c, 'Asha Rao', 'Settings', false) + `
+  <div class="card row" style="background:${c.card};margin-top:20px;padding:16px">
+    <div style="width:52px;height:52px;border-radius:26px;background:${c.acc};color:${c.on};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px">AR</div>
+    <div style="flex:1"><div class="name">Asha Rao</div><div class="sub" style="color:${c.sec}">4 treatments · 7 medicines</div></div></div>
+  <h2 class="sec-h" style="color:${c.sec}">Appearance</h2>
+  <div class="card" style="background:${c.card};padding:16px">
+    ${seg([['system','System'],['light','Light'],['dark','Dark']], S.mode, 'mode')}
+    ${S.mode === 'dark' ? `<div style="font-size:13px;color:${c.sec};margin:16px 0 8px">Dark style</div>${seg([['oled','OLED black'],['graphite','Graphite']], S.darkStyle, 'darkStyle')}` : ''}
+    <div style="font-size:13px;color:${c.sec};margin:16px 0 10px">Accent colour</div>
+    <div style="display:flex;justify-content:space-between;padding:0 4px">${swatches}</div></div>
+  <div class="card" style="background:${c.card};margin-top:12px">
+    ${sw('haptics','Haptic feedback','Light taps when you mark doses',0)}${sw('motion','Animations','Smooth 150–300 ms transitions',1)}${sw('reduceT','Reduce transparency','Solid tab bar instead of frosted glass',2)}</div>
+  <h2 class="sec-h" style="color:${c.sec}">Reminders</h2>
+  <div class="card" style="background:${c.card}">
+    ${line('Snooze length', '10 min', 0)}${line('Repeat SOS alarm', 'Every 10 min, 3×', 1)}${line('Test alarm', '', 2, "act('open','alarm')", c.acc)}</div>
+  <button class="press" onclick="act('restore')" style="margin-top:24px;width:100%;min-height:50px;border:none;border-radius:14px;background:${c.card};color:${c.acc};font-size:17px;font-weight:600">Restore default appearance</button>`;
+}
+
+function addScreen(c) {
+  const f = S.form, can = f.name.trim().length > 0;
+  const chip = (label, sel, onclick, aria) => `<button class="chip press" aria-pressed="${sel}" ${aria ? `aria-label="${aria}"` : ''} onclick="${onclick}" style="background:${sel ? c.acc : c.fill};color:${sel ? c.on : c.text};font-weight:${sel ? 600 : 500}">${label}</button>`;
+  const group = (title, body) => `<h2 class="sec-h" style="color:${c.sec}">${title}</h2><div class="card" style="background:${c.card};padding:14px 16px">${body}</div>`;
+  const wrap = s => `<div style="display:flex;flex-wrap:wrap;gap:8px">${s}</div>`;
+  const dayNames = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  return `<div class="overlay" style="background:${c.bg}"><div class="scroll">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding-top:52px;position:sticky;top:0;background:${c.bg};z-index:2;padding-bottom:8px">
+      <button onclick="act('close')" style="border:none;background:none;color:${c.acc};font-size:17px;min-height:44px;padding:0">Cancel</button>
+      <span style="font-size:17px;font-weight:600">Add medicine</span>
+      <button onclick="act('save')" style="border:none;background:none;color:${can ? c.acc : c.ring};font-size:17px;font-weight:600;min-height:44px;padding:0">Save</button></div>
+    <div class="card" style="background:${c.card};margin-top:12px">
+      <label style="display:block;padding:12px 16px"><span style="font-size:13px;color:${c.sec}">Name</span>
+        <input class="field" id="f-name" value="${esc(f.name)}" placeholder="e.g. Paracetamol" style="color:${c.text}" oninput="S.form.name=this.value;document.getElementById('savehint').style.display=this.value.trim()?'none':'block'"></label>
+      <label style="display:block;padding:12px 16px;border-top:0.5px solid ${c.sep}"><span style="font-size:13px;color:${c.sec}">Dose</span>
+        <input class="field" value="${esc(f.dose)}" placeholder="e.g. 500 mg" style="color:${c.text}" oninput="S.form.dose=this.value"></label></div>
+    <div id="savehint" style="display:${can ? 'none' : 'block'};font-size:13px;color:${c.sec};margin:8px 4px 0">Enter a name to save.</div>
+    ${group('Form', wrap(['Tablet','Capsule','Drops','Cream','Syrup'].map(x => chip(x, f.kind === x, `act('form','kind','${x}')`)).join('')))}
+    ${group('Times', wrap(f.times.map(t => chip(t + (f.times.length > 1 ? ' ×' : ''), true, `act('rmTime','${t}')`, 'Remove ' + t)).join('') + chip('+ Add time', false, "act('addTime')")) +
+      `<div style="font-size:13px;color:${c.sec};margin-top:14px;margin-bottom:8px">Meal</div>` + wrap(['Any time','Before meal','After meal','With meal','Bedtime'].map(x => chip(x, f.meal === x, `act('form','meal','${x}')`)).join('')))}
+    <div class="card" style="background:${c.card};margin-top:24px">
+      <div class="row" style="padding:12px 16px"><div style="flex:1"><div style="font-size:16px">SOS alarm</div><div style="font-size:13px;color:${c.sec};margin-top:2px">Full-screen alarm at each time</div></div>
+        <button class="switch" role="switch" aria-checked="${f.alarm}" aria-label="SOS alarm" onclick="act('form','alarm',${!f.alarm})" style="background:${f.alarm ? c.acc : (c.dark ? '#39393D' : '#E1E1E6')}"><i style="transform:translateX(${f.alarm ? 20 : 0}px)"></i></button></div>
+      <button onclick="act('form','adv',${!f.adv})" aria-expanded="${f.adv}" class="row" style="width:100%;border:none;background:none;text-align:left;padding:13px 16px;border-top:0.5px solid ${c.sep}">
+        <span style="flex:1;font-size:16px">Advanced options</span><span style="color:${c.ring};transform:rotate(${f.adv ? 90 : 0}deg);transition:transform .2s">${ic(P.right, 18)}</span></button>
+      ${f.adv ? `<div style="padding:4px 16px 16px;border-top:0.5px solid ${c.sep}">
+        <div style="font-size:13px;color:${c.sec};margin:12px 0 8px">Days</div>
+        <div style="display:flex;justify-content:space-between">${['M','T','W','T','F','S','S'].map((d, i) => `<button class="press" aria-pressed="${!!f.days[i]}" aria-label="${dayNames[i]}" onclick="act('day',${i})" style="width:40px;height:40px;border-radius:20px;border:none;font-weight:600;background:${f.days[i] ? c.acc : c.fill};color:${f.days[i] ? c.on : c.text}">${d}</button>`).join('')}</div>
+        <div style="display:flex;justify-content:space-between;margin-top:16px;font-size:16px"><span>Start</span><span style="color:${c.sec}">Today</span></div>
+        <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:16px"><span>End</span><span style="color:${c.sec}">No end date</span></div>
+        <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:16px"><span>Treatment</span><span style="color:${c.sec}">General</span></div></div>` : ''}
+    </div></div></div>`;
+}
+
+function alarmScreen(c) {
+  const st = stats(), m = st.next || MEDS[3], acc = ACC[S.accent][1];
+  return `<div class="overlay" style="background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;padding:80px 24px 40px">
+    <div style="font-size:15px;color:#AEAEB2;font-weight:500">Medicine reminder</div>
+    <div class="tnum" style="font-size:84px;font-weight:200;letter-spacing:-.03em;line-height:1;margin-top:8px">${m.time}</div>
+    <div style="position:relative;width:96px;height:96px;margin-top:44px">
+      <span class="pulse" style="background:#FF453A"></span>
+      <div style="position:absolute;inset:0;border-radius:50%;background:#FF453A;display:flex;align-items:center;justify-content:center;color:#000">${ic(P.bell, 40, 2.2)}</div></div>
+    <div style="font-size:28px;font-weight:700;margin-top:36px;text-align:center">${esc(m.name)}</div>
+    <div style="font-size:16px;color:#AEAEB2;margin-top:6px;text-align:center">${esc(m.detail)}</div>
+    <div style="flex:1"></div>
+    <button class="press" onclick="act('take','${m.id}')" style="width:100%;min-height:58px;border:none;border-radius:29px;background:${acc};color:#000;font-size:18px;font-weight:600">Mark as taken</button>
+    <div style="display:flex;gap:12px;width:100%;margin-top:12px">
+      <button class="press" onclick="act('snooze')" style="flex:1;min-height:54px;border:none;border-radius:27px;background:#2C2C2E;color:#fff;font-size:16px;font-weight:600">Snooze 10 min</button>
+      <button class="press" onclick="act('dismiss')" style="flex:1;min-height:54px;border:none;border-radius:27px;background:#2C2C2E;color:#FF6961;font-size:16px;font-weight:600">Dismiss sound</button></div>
+    <div style="font-size:12px;color:#8E8E93;margin-top:16px;text-align:center">Shown over the lock screen. Unlocking still needs your PIN.</div>
+  </div>`;
+}
+
+function render() {
+  const c = colors(), app = document.getElementById('app');
+  const scrollTop = app.querySelector('.scroll')?.scrollTop || 0;
+  app.className = S.motion ? '' : 'no-motion';
+  app.style.background = c.bg; app.style.color = c.text;
+  let body = S.overlay === 'detail' ? detail(c) : ({ today, treatments, history, settings })[S.tab](c);
+  const tabs = [['today','Today',P.today],['treatments','Treatments',P.pill],['history','History',P.history],['settings','Settings',P.settings]];
+  const nav = `<nav aria-label="Main" style="background:${c.nav};backdrop-filter:${S.reduceT ? 'none' : 'blur(20px) saturate(180%)'};-webkit-backdrop-filter:${S.reduceT ? 'none' : 'blur(20px) saturate(180%)'};border-top:0.5px solid ${c.sep}">
+    ${tabs.map(([k, l, d]) => { const on = S.tab === k; return `<button ${on ? 'aria-current="page"' : ''} onclick="act('tab','${k}')" style="color:${on ? c.acc : c.sec};font-weight:${on ? 600 : 500}">${ic(d, 26, on ? 2.4 : 1.8)}${l}</button>`; }).join('')}</nav>`;
+  app.innerHTML = `<div class="scroll">${body}</div>${nav}
+    ${S.overlay === 'add' ? addScreen(c) : ''}${S.overlay === 'alarm' ? alarmScreen(c) : ''}
+    ${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
+  const sc = app.querySelector('.scroll'); if (sc) sc.scrollTop = scrollTop;
+}
+let lastView = '';
+const origRender = render;
+render = function () {
+  const view = S.tab + '|' + S.overlay;
+  const keep = view === lastView;
+  origRender();
+  if (!keep) { const sc = document.querySelector('#app .scroll'); if (sc) sc.scrollTop = 0; }
+  lastView = view;
+};
+render();
+</script>
+</body>
+</html>
