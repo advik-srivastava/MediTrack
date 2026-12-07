@@ -25,6 +25,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Plays the alarm sound and vibration in the foreground so the SOS keeps ringing reliably. */
 class AlarmService : Service() {
@@ -46,12 +48,14 @@ class AlarmService : Service() {
         val notification = Notifications.alarm(this, title, text, test)
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
         ServiceCompat.startForeground(this, Notifications.ID_ALARM, notification, type)
+        instance = this
         _ringing.value = true
 
         startSound()
-        scope.launch {
-            if (appContainer.settings.current().reminders.vibrate) startVibration()
-        }
+        // Read the setting before vibrating, synchronously, so a quick Stop can never miss a late-starting vibration.
+        val vibrate = runBlocking { withTimeoutOrNull(400) { appContainer.settings.current().reminders.vibrate } } ?: true
+        if (vibrate && vibrator == null) startVibration()
+        showAlarmScreen(test)
         autoSilence?.cancel()
         autoSilence = scope.launch {
             delay(AUTO_SILENCE_MS)
@@ -60,6 +64,35 @@ class AlarmService : Service() {
             app.appContainer.appScope.launch { AlarmController.silence(app) }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Opens the alarm screen directly. Android allows this when MediTrack is on screen, on Android 9 and older,
+     * or when the user allowed "Display over other apps". Otherwise the full-screen notification does the job:
+     * it opens the screen over the lock screen, and shows a banner while the phone is in use.
+     */
+    private fun showAlarmScreen(test: Boolean) {
+        val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            appContainer.scheduler.canDrawOverApps() || appInForeground
+        if (!allowed) return
+        runCatching {
+            startActivity(
+                Intent(this, AlarmActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+                    .putExtra(AlarmActivity.EXTRA_TEST, test),
+            )
+        }
+    }
+
+    /** Stops sound and vibration right now, before the service itself is torn down. */
+    private fun halt() {
+        autoSilence?.cancel()
+        player?.runCatching { stop(); release() }
+        player = null
+        vibrator?.cancel()
+        vibrator = null
+        cancelVibration(this)
+        _ringing.value = false
     }
 
     private fun startSound() {
@@ -114,12 +147,8 @@ class AlarmService : Service() {
     }
 
     override fun onDestroy() {
-        _ringing.value = false
-        autoSilence?.cancel()
-        player?.runCatching { stop(); release() }
-        player = null
-        vibrator?.cancel()
-        vibrator = null
+        halt()
+        if (instance === this) instance = null
         scope.cancel()
         super.onDestroy()
     }
@@ -141,8 +170,27 @@ class AlarmService : Service() {
                 .putExtra(EXTRA_TEXT, text)
                 .putExtra(EXTRA_TEST, test)
 
+        @Volatile private var instance: AlarmService? = null
+
+        /** True while one of MediTrack's own screens is visible; set by the activities. */
+        @Volatile var appInForeground: Boolean = false
+
         fun stop(context: Context) {
+            instance?.let { svc -> android.os.Handler(android.os.Looper.getMainLooper()).post { svc.halt() } }
+            cancelVibration(context)
             context.stopService(Intent(context, AlarmService::class.java))
+        }
+
+        /** Cancels any vibration this app started, even if the service reference was lost. */
+        fun cancelVibration(context: Context) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    context.getSystemService<VibratorManager>()?.cancel()
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.getSystemService<Vibrator>()?.cancel()
+                }
+            }
         }
     }
 }

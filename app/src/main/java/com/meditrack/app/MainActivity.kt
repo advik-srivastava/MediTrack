@@ -73,4 +73,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        com.meditrack.app.alarm.AlarmService.appInForeground = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        com.meditrack.app.alarm.AlarmService.appInForeground = false
+    }
 }

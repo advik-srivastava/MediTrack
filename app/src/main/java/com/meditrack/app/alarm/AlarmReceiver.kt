@@ -19,6 +19,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     ACTION_FIRE -> onFire(app, intent.getStringExtra(EXTRA_KIND) ?: KIND_DOSE)
                     ACTION_SNOOZE -> AlarmController.snooze(app)
                     ACTION_SILENCE -> AlarmController.silence(app)
+                    ACTION_STOP_TEST -> AlarmController.stopTest(app)
                 }
             } finally {
                 result.finish()
@@ -28,6 +29,10 @@ class AlarmReceiver : BroadcastReceiver() {
 
     private suspend fun onFire(context: Context, kind: String) {
         val container = context.appContainer
+        if (kind != KIND_TEST && !container.settings.current().reminders.alarmsEnabled) {
+            container.scheduler.rescheduleAll() // clears anything left over
+            return
+        }
         val due = container.pendingAlarmDoses()
         if (kind == KIND_TEST || due.isNotEmpty()) {
             if (kind == KIND_DOSE) container.scheduler.repeatCount = 0
@@ -40,6 +45,7 @@ class AlarmReceiver : BroadcastReceiver() {
         const val ACTION_FIRE = "com.meditrack.app.action.FIRE"
         const val ACTION_SNOOZE = "com.meditrack.app.action.SNOOZE"
         const val ACTION_SILENCE = "com.meditrack.app.action.SILENCE"
+        const val ACTION_STOP_TEST = "com.meditrack.app.action.STOP_TEST"
         const val EXTRA_KIND = "kind"
         const val KIND_DOSE = "dose"
         const val KIND_REPEAT = "repeat"

@@ -1,5 +1,6 @@
 package com.meditrack.app.ui.screens
 
+import androidx.compose.material.icons.outlined.Layers
 import com.meditrack.app.data.Gender
 import com.meditrack.app.data.UserProfile
 import com.meditrack.app.ui.ProfileSheet
@@ -132,6 +133,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun reminders(transform: (ReminderSettings) -> ReminderSettings) =
         viewModelScope.launch { repo.updateReminders(transform) }
 
+    fun setAlarmsEnabled(on: Boolean) = viewModelScope.launch {
+        repo.updateReminders { it.copy(alarmsEnabled = on) }
+        if (on) container.scheduler.rescheduleAll() else com.meditrack.app.alarm.AlarmController.disableAll(container.appContext)
+    }
+
     fun restoreAppearance() = viewModelScope.launch { repo.restoreDefaultAppearance() }
     fun saveProfile(p: UserProfile) = viewModelScope.launch { repo.saveProfile(p) }
     fun testAlarm() = container.scheduler.scheduleTest()
@@ -257,35 +263,46 @@ fun SettingsScreen(bottomPadding: Dp, onOpenAbout: () -> Unit = {}) {
         item(key = "reminders") {
             GroupedSection(
                 header = "Alarms",
-                footer = if (testScheduled) "A test alarm will ring in about 5 seconds. You can lock your phone to see the lock-screen alert."
-                else "If a dose stays unmarked, the SOS alarm rings again until the repeat limit.",
+                footer = when {
+                    !r.alarmsEnabled -> "All alarms are off. Your doses still show on Today, but nothing will ring."
+                    testScheduled -> "A test alarm will ring in about 5 seconds. Lock your phone to see it on the lock screen."
+                    else -> "If a dose stays unmarked, the SOS alarm rings again until the repeat limit."
+                },
             ) {
-                ListRow("Snooze for", icon = Icons.Outlined.Snooze, value = "${r.snoozeMinutes} min", onClick = { sheet = SettingsSheet.SNOOZE })
-                GroupedDivider(TileDividerInset)
-                ListRow("Repeat SOS every", icon = Icons.Outlined.Repeat, value = "${r.repeatMinutes} min", onClick = { sheet = SettingsSheet.REPEAT })
-                GroupedDivider(TileDividerInset)
-                ListRow(
-                    "Repeat up to", icon = Icons.Outlined.AlarmOn,
-                    value = if (r.maxRepeats == 1) "1 time" else "${r.maxRepeats} times",
-                    onClick = { sheet = SettingsSheet.MAX_REPEATS },
-                )
-                GroupedDivider(TileDividerInset)
-                ToggleRow("Vibrate", r.vibrate, { on -> vm.reminders { it.copy(vibrate = on) } }, icon = Icons.Outlined.Vibration)
-                GroupedDivider(TileDividerInset)
-                ListRow(
-                    "Test alarm",
+                ToggleRow(
+                    "Medicine alarms", r.alarmsEnabled, { on -> haptics.selection(); vm.setAlarmsEnabled(on) },
                     icon = Icons.Outlined.Alarm,
-                    titleColor = c.accent,
-                    onClick = { haptics.confirm(); vm.testAlarm(); testScheduled = true },
-                    chevron = false,
+                    subtitle = if (r.alarmsEnabled) "Ring when a dose is due" else "Off for every medicine",
                 )
+                if (r.alarmsEnabled) {
+                    GroupedDivider(TileDividerInset)
+                    ListRow("Snooze for", icon = Icons.Outlined.Snooze, value = "${r.snoozeMinutes} min", onClick = { sheet = SettingsSheet.SNOOZE })
+                    GroupedDivider(TileDividerInset)
+                    ListRow("Repeat SOS every", icon = Icons.Outlined.Repeat, value = "${r.repeatMinutes} min", onClick = { sheet = SettingsSheet.REPEAT })
+                    GroupedDivider(TileDividerInset)
+                    ListRow(
+                        "Repeat up to", icon = Icons.Outlined.AlarmOn,
+                        value = if (r.maxRepeats == 1) "1 time" else "${r.maxRepeats} times",
+                        onClick = { sheet = SettingsSheet.MAX_REPEATS },
+                    )
+                    GroupedDivider(TileDividerInset)
+                    ToggleRow("Vibrate", r.vibrate, { on -> vm.reminders { it.copy(vibrate = on) } }, icon = Icons.Outlined.Vibration)
+                    GroupedDivider(TileDividerInset)
+                    ListRow(
+                        "Test alarm",
+                        icon = Icons.Outlined.Alarm,
+                        titleColor = c.accent,
+                        onClick = { haptics.confirm(); vm.testAlarm(); testScheduled = true },
+                        chevron = false,
+                    )
+                }
             }
         }
 
         item(key = "permissions") {
             GroupedSection(
                 header = "Permissions",
-                footer = "These keep alarms on time and visible on the lock screen. MediTrack never unlocks your phone.",
+                footer = "These keep alarms on time, on top of other apps and on the lock screen. MediTrack never unlocks your phone.",
             ) {
                 ListRow(
                     "Notifications", icon = Icons.Outlined.Notifications,
@@ -310,6 +327,14 @@ fun SettingsScreen(bottomPadding: Dp, onOpenAbout: () -> Unit = {}) {
                         "Full-screen alerts", icon = Icons.Outlined.PhoneAndroid,
                         value = if (permissions.fullScreen) "Allowed" else "Off",
                         onClick = { SystemSettings.open(context, SystemSettings.fullScreen(context)) },
+                    )
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    GroupedDivider(TileDividerInset)
+                    ListRow(
+                        "Show over other apps", icon = Icons.Outlined.Layers,
+                        value = if (permissions.overApps) "Allowed" else "Off",
+                        onClick = { SystemSettings.open(context, SystemSettings.overApps(context)) },
                     )
                 }
                 GroupedDivider(TileDividerInset)

@@ -44,6 +44,16 @@ class AlarmActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AlarmService.appInForeground = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AlarmService.appInForeground = false
+    }
+
     companion object {
         const val EXTRA_TEST = "test"
     }

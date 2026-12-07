@@ -18,11 +18,11 @@ import java.time.LocalTime
 
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
+    val settings = SettingsRepository(context)
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val database: AppDatabase by lazy { AppDatabase.build(context) }
-    val scheduler = AlarmScheduler(context) { database }
+    val scheduler = AlarmScheduler(context, { database }) { settings.current().reminders.alarmsEnabled }
     val repository: MedRepository by lazy { MedRepository(database, scheduler) }
-    val settings = SettingsRepository(context)
     val updates = UpdateManager(context, appScope)
 
     /** Fixed-time doses that are due or overdue today, untaken, and have alarms on. */

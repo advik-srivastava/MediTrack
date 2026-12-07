@@ -22,6 +22,8 @@ data class ReminderPermissions(
     val exactAlarms: Boolean,
     val fullScreen: Boolean,
     val batteryUnrestricted: Boolean,
+    /** "Display over other apps": lets the alarm screen open on top of whatever is on screen. */
+    val overApps: Boolean = true,
 ) {
     val allCritical: Boolean get() = notifications && exactAlarms && fullScreen
 }
@@ -35,6 +37,7 @@ fun readPermissions(context: Context): ReminderPermissions {
         fullScreen = scheduler.canUseFullScreen(),
         batteryUnrestricted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             (power?.isIgnoringBatteryOptimizations(context.packageName) ?: true),
+        overApps = scheduler.canDrawOverApps(),
     )
 }
 
@@ -70,6 +73,13 @@ object SystemSettings {
             Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))
         } else {
             notifications(context)
+        }
+
+    fun overApps(context: Context): Intent =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+        } else {
+            appDetails(context)
         }
 
     @SuppressLint("InlinedApi")

@@ -31,6 +31,8 @@ data class AppearanceSettings(
 )
 
 data class ReminderSettings(
+    /** Master switch. Off: no alarm ever rings; doses still show on Today. */
+    val alarmsEnabled: Boolean = true,
     val snoozeMinutes: Int = 10,
     val repeatMinutes: Int = 10,
     val maxRepeats: Int = 3,
@@ -91,6 +93,7 @@ class SettingsRepository(private val context: Context) {
         val animations = booleanPreferencesKey("animations")
         val reduceMotion = booleanPreferencesKey("reduce_motion")
         val reduceTransparency = booleanPreferencesKey("reduce_transparency")
+        val alarmsEnabled = booleanPreferencesKey("alarms_enabled")
         val snooze = intPreferencesKey("snooze_minutes")
         val repeat = intPreferencesKey("repeat_minutes")
         val maxRepeats = intPreferencesKey("max_repeats")
@@ -118,6 +121,7 @@ class SettingsRepository(private val context: Context) {
                 reduceTransparency = p[Keys.reduceTransparency] ?: defaults.reduceTransparency,
             ),
             reminders = ReminderSettings(
+                alarmsEnabled = p[Keys.alarmsEnabled] ?: reminderDefaults.alarmsEnabled,
                 snoozeMinutes = p[Keys.snooze] ?: reminderDefaults.snoozeMinutes,
                 repeatMinutes = p[Keys.repeat] ?: reminderDefaults.repeatMinutes,
                 maxRepeats = p[Keys.maxRepeats] ?: reminderDefaults.maxRepeats,
@@ -167,6 +171,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateReminders(transform: (ReminderSettings) -> ReminderSettings) {
         val next = transform(current().reminders)
         context.dataStore.edit { p ->
+            p[Keys.alarmsEnabled] = next.alarmsEnabled
             p[Keys.snooze] = next.snoozeMinutes
             p[Keys.repeat] = next.repeatMinutes
             p[Keys.maxRepeats] = next.maxRepeats

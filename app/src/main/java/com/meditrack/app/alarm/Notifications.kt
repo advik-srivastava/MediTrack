@@ -92,8 +92,14 @@ object Notifications {
             .setOnlyAlertOnce(true)
             .setFullScreenIntent(alarmActivityIntent(context, test), true)
             .setContentIntent(alarmActivityIntent(context, test))
-            .addAction(0, "Snooze", actionIntent(context, AlarmReceiver.ACTION_SNOOZE, 31))
-            .addAction(0, "Dismiss sound", actionIntent(context, AlarmReceiver.ACTION_SILENCE, 32))
+            .apply {
+                if (test) {
+                    addAction(0, "Stop", actionIntent(context, AlarmReceiver.ACTION_STOP_TEST, 33))
+                } else {
+                    addAction(0, "Snooze", actionIntent(context, AlarmReceiver.ACTION_SNOOZE, 31))
+                    addAction(0, "Stop sound", actionIntent(context, AlarmReceiver.ACTION_SILENCE, 32))
+                }
+            }
             .build()
 
     fun status(context: Context, title: String, text: String) {

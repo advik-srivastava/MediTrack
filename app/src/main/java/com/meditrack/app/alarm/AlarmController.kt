@@ -23,7 +23,7 @@ object AlarmController {
     }
 
     fun startRinging(context: Context, due: List<DoseItem>, test: Boolean) {
-        val (title, text) = if (test) "Test alarm" to "Sound and full-screen alerts are working." else describe(due)
+        val (title, text) = if (test) "Test alarm" to "Sound, vibration and the alarm screen are working." else describe(due)
         try {
             ContextCompat.startForegroundService(context, AlarmService.ringIntent(context, title, text, test))
         } catch (e: IllegalStateException) {
@@ -43,6 +43,22 @@ object AlarmController {
             )
         } catch (_: SecurityException) {
         }
+    }
+
+    /** Ends a test alarm. Never touches real dose follow-ups. */
+    fun stopTest(context: Context) {
+        AlarmService.stop(context)
+        NotificationManagerCompat.from(context).cancel(Notifications.ID_ALARM)
+    }
+
+    /** Master switch turned off: stop anything ringing and clear every planned alarm. */
+    suspend fun disableAll(context: Context) {
+        val container = context.appContainer
+        AlarmService.stop(context)
+        container.scheduler.cancelFollowUp()
+        container.scheduler.repeatCount = 0
+        container.scheduler.rescheduleAll()
+        Notifications.cancelAll(context)
     }
 
     /** Stops the sound and plans a follow-up after the snooze length. */

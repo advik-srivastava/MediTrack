@@ -22,7 +22,11 @@ import java.time.ZoneId
  * Plans exactly one "next dose" alarm plus an optional follow-up (snooze or SOS repeat).
  * Re-run after every data change, on boot, and on time or time-zone changes.
  */
-class AlarmScheduler(private val context: Context, private val db: () -> AppDatabase) {
+class AlarmScheduler(
+    private val context: Context,
+    private val db: () -> AppDatabase,
+    private val alarmsEnabled: suspend () -> Boolean = { true },
+) {
 
     private val alarmManager: AlarmManager = context.getSystemService()!!
     private val prefs = context.getSharedPreferences("alarm_state", Context.MODE_PRIVATE)
@@ -39,7 +43,7 @@ class AlarmScheduler(private val context: Context, private val db: () -> AppData
     val nextAlarmAt: Long? get() = prefs.getLong(KEY_NEXT, 0L).takeIf { it > 0 }
 
     suspend fun rescheduleAll() = withContext(Dispatchers.IO) {
-        val next = findNextDoseMillis(System.currentTimeMillis())
+        val next = if (alarmsEnabled()) findNextDoseMillis(System.currentTimeMillis()) else null
         if (next == null) {
             cancel(REQ_MAIN)
             prefs.edit().remove(KEY_NEXT).apply()
@@ -77,6 +81,9 @@ class AlarmScheduler(private val context: Context, private val db: () -> AppData
     fun scheduleFollowUp(atMillis: Long, kind: String) = set(REQ_FOLLOW_UP, atMillis, kind)
 
     fun cancelFollowUp() = cancel(REQ_FOLLOW_UP)
+
+    fun canDrawOverApps(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || android.provider.Settings.canDrawOverlays(context)
 
     /** Rings a test alarm a few seconds from now so people can check sound and full-screen alerts. */
     fun scheduleTest(delayMillis: Long = 5_000) =

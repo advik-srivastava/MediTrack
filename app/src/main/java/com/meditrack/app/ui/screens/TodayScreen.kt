@@ -109,6 +109,8 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val profileName: StateFlow<String> = profile.map { it?.name.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+    val alarmsOn: StateFlow<Boolean> = container.settings.settings.map { it.reminders.alarmsEnabled }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
     fun saveProfile(p: UserProfile) = viewModelScope.launch { container.settings.saveProfile(p) }
 
     fun toggle(item: DoseItem) = viewModelScope.launch { repo.toggleDose(item) }
@@ -132,6 +134,7 @@ fun TodayScreen(
     val now by vm.now.collectAsStateWithLifecycle()
     val name by vm.profileName.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
+    val alarmsOn by vm.alarmsOn.collectAsStateWithLifecycle()
     var editProfile by rememberSaveable { mutableStateOf(false) }
     val permissions = rememberReminderPermissions()
     val c = MediTrackTheme.colors
@@ -181,8 +184,8 @@ fun TodayScreen(
             p.isEmpty -> item(key = "empty") { EmptyToday(onAddMedicine) }
             else -> {
                 item(key = "summary") { SummaryCard(p) }
-                val needsAlarm = p.fixed.any { it.medicine.alarmEnabled }
-                if (needsAlarm && !permissions.allCritical) {
+                val needsAlarm = alarmsOn && p.fixed.any { it.medicine.alarmEnabled }
+                if (needsAlarm && (!permissions.allCritical || !permissions.overApps)) {
                     item(key = "permissions") { PermissionNotice(permissions) }
                 }
                 p.nextDose(nowMinute)?.let { next ->
@@ -386,7 +389,8 @@ private fun PermissionNotice(p: ReminderPermissions) {
     val (title, body, intent) = when {
         !p.notifications -> Triple("Notifications are off", "Turn them on so dose alarms can reach you.", SystemSettings.notifications(context))
         !p.exactAlarms -> Triple("Alarms may be late", "Allow Alarms & reminders so MediTrack rings exactly on time.", SystemSettings.exactAlarms(context))
-        else -> Triple("Full-screen alerts are off", "Allow them so the SOS alarm can appear on your lock screen.", SystemSettings.fullScreen(context))
+        !p.fullScreen -> Triple("Full-screen alerts are off", "Allow them so the SOS alarm can appear on your lock screen.", SystemSettings.fullScreen(context))
+        else -> Triple("Show alarms over other apps", "Allow Display over other apps so the alarm opens on top of whatever you're using.", SystemSettings.overApps(context))
     }
     PremiumCard(
         Modifier
