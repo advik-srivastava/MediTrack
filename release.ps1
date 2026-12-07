@@ -15,6 +15,13 @@ param(
     [string]$Notes = ""
 )
 $ErrorActionPreference = "Stop"
+# git and gh print progress on stderr; run them without letting PowerShell 5.1 treat that as an error.
+function Invoke-Native([scriptblock]$cmd) {
+    $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    & $cmd 2>&1 | ForEach-Object { "$_" }
+    $code = $LASTEXITCODE; $ErrorActionPreference = $prev
+    if ($code -ne 0) { throw "Command failed: $cmd" }
+}
 Set-Location $PSScriptRoot
 
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.3.0" }
@@ -43,10 +50,10 @@ $apk = "dist\MediTrack-$Version.apk"
 Copy-Item app\build\outputs\apk\release\app-release.apk $apk -Force
 
 # 3. Commit, tag, push, publish.
-git add -A
-git commit -m "Release v$Version"
-git tag "v$Version"
-git push origin HEAD --tags
+Invoke-Native { git add -A }
+Invoke-Native { git commit -m "Release v$Version" }
+Invoke-Native { git tag "v$Version" }
+Invoke-Native { git push origin HEAD --tags }
 if (-not $Notes) { $Notes = "- Improvements and fixes" }
-gh release create "v$Version" $apk --title "MediTrack $Version" --notes $Notes
+Invoke-Native { gh release create "v$Version" $apk --title "MediTrack $Version" --notes $Notes }
 Write-Host "Published v$Version. Phones will offer it on next launch."
