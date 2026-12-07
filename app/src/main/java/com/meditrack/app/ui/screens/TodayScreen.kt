@@ -1,5 +1,9 @@
 package com.meditrack.app.ui.screens
 
+import com.meditrack.app.data.UserProfile
+import com.meditrack.app.ui.ProfileSheet
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,8 +105,11 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         .flatMapLatest { repo.observeDay(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val profileName: StateFlow<String> = container.settings.settings.map { it.profileName }
+    val profile: StateFlow<UserProfile?> = container.settings.settings.map { it.profile }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val profileName: StateFlow<String> = profile.map { it?.name.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+    fun saveProfile(p: UserProfile) = viewModelScope.launch { container.settings.saveProfile(p) }
 
     fun toggle(item: DoseItem) = viewModelScope.launch { repo.toggleDose(item) }
     fun skip(item: DoseItem) = viewModelScope.launch {
@@ -124,6 +131,8 @@ fun TodayScreen(
     val plan by vm.plan.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val name by vm.profileName.collectAsStateWithLifecycle()
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    var editProfile by rememberSaveable { mutableStateOf(false) }
     val permissions = rememberReminderPermissions()
     val c = MediTrackTheme.colors
     val nowMinute = now.hour * 60 + now.minute
@@ -163,6 +172,9 @@ fun TodayScreen(
                 ) { Avatar(name) }
             }
         }
+        profile?.takeIf { !it.isComplete }?.let { pr ->
+            item(key = "profile") { CompleteProfileCard(pr, onClick = { editProfile = true }) }
+        }
         val p = plan
         when {
             p == null -> Unit
@@ -190,6 +202,9 @@ fun TodayScreen(
             onEdit = { onEditMedicine(fresh.medicine.id) },
             onDismiss = { openDose = null },
         )
+    }
+    if (editProfile) {
+        profile?.let { pr -> ProfileSheet(pr, onSave = vm::saveProfile, onDismiss = { editProfile = false }) }
     }
     openApp?.let { a ->
         val fresh = plan?.applications?.firstOrNull { it.key == a.key } ?: a
@@ -327,6 +342,38 @@ private fun NextDoseCard(next: DoseItem, nowMinute: Int, onTake: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             val haptics = MediTrackTheme.haptics
             PrimaryButton(text = "Take", onClick = { haptics.confirm(); onTake() })
+        }
+    }
+}
+
+@Composable
+private fun CompleteProfileCard(profile: UserProfile, onClick: () -> Unit) {
+    val c = MediTrackTheme.colors
+    val t = MediTrackTheme.type
+    PremiumCard(
+        Modifier
+            .padding(horizontal = AppSpacing.screenHorizontal)
+            .padding(bottom = 12.dp),
+        onClick = onClick,
+        onClickLabel = "Complete your profile",
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProgressRing(
+                progress = profile.completedFields / profile.totalFields.toFloat(),
+                size = 48.dp,
+                stroke = 5.dp,
+                color = c.accent,
+                description = "${profile.completedFields} of ${profile.totalFields} details added",
+            ) {
+                Text("${profile.completedFields}/${profile.totalFields}", style = t.caption2.copy(fontFeatureSettings = "tnum"), color = c.textPrimary)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Complete your profile", style = t.headline, color = c.textPrimary)
+                Text("Add your ${profile.missingSummary}.", style = t.secondary, color = c.textSecondary)
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = c.textSecondary)
         }
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.meditrack.app.ui.MediTrackRoot
+import com.meditrack.app.ui.screens.OnboardingScreen
 import com.meditrack.app.ui.screens.WelcomeScreen
 import com.meditrack.app.ui.theme.MediTrackTheme
 
@@ -51,13 +52,22 @@ class MainActivity : ComponentActivity() {
                     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 }
                 Box(Modifier.fillMaxSize().background(MediTrackTheme.colors.background)) {
-                    MediTrackRoot()
-                    AnimatedVisibility(
-                        visible = showWelcome,
-                        enter = androidx.compose.animation.EnterTransition.None,
-                        exit = fadeOut(tween(450)) + scaleOut(tween(450), targetScale = 1.08f),
-                    ) {
-                        WelcomeScreen(name = s.profileName, onFinished = { showWelcome = false })
+                    androidx.compose.animation.Crossfade(s.onboarded, label = "onboarding") { onboarded ->
+                        if (!onboarded) {
+                            // First launch: intro and setup. When it's saved, the greeting below plays with their name.
+                            OnboardingScreen(onDone = { showWelcome = true })
+                        } else {
+                            Box(Modifier.fillMaxSize()) {
+                                MediTrackRoot()
+                                AnimatedVisibility(
+                                    visible = showWelcome,
+                                    enter = androidx.compose.animation.EnterTransition.None,
+                                    exit = fadeOut(tween(450)) + scaleOut(tween(450), targetScale = 1.08f),
+                                ) {
+                                    WelcomeScreen(name = s.profileName, onFinished = { showWelcome = false })
+                                }
+                            }
+                        }
                     }
                 }
             }

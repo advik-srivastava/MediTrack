@@ -1,5 +1,8 @@
 package com.meditrack.app.ui.screens
 
+import com.meditrack.app.data.Gender
+import com.meditrack.app.data.UserProfile
+import com.meditrack.app.ui.ProfileSheet
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -130,7 +133,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { repo.updateReminders(transform) }
 
     fun restoreAppearance() = viewModelScope.launch { repo.restoreDefaultAppearance() }
-    fun setName(name: String) = viewModelScope.launch { repo.setProfileName(name) }
+    fun saveProfile(p: UserProfile) = viewModelScope.launch { repo.saveProfile(p) }
     fun testAlarm() = container.scheduler.scheduleTest()
 }
 
@@ -172,15 +175,20 @@ fun SettingsScreen(bottomPadding: Dp, onOpenAbout: () -> Unit = {}) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .appClickable({ sheet = SettingsSheet.NAME }, scale = false, highlight = true, onClickLabel = "Edit your name")
+                        .appClickable({ sheet = SettingsSheet.NAME }, scale = false, highlight = true, onClickLabel = "Edit your profile")
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Avatar(s.profileName, size = 56.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(s.profileName.ifBlank { "Add your name" }, style = t.headline, color = c.textPrimary)
-                        Text("Shown on your Today screen", style = t.secondary, color = c.textSecondary)
+                        val pr = s.profile
+                        Text(pr.name.ifBlank { "Add your name" }, style = t.headline, color = c.textPrimary)
+                        Text(
+                            if (pr.isComplete) profileSummary(pr) else "Profile ${pr.completedFields * 100 / pr.totalFields}% complete · Add ${pr.missingSummary}",
+                            style = t.secondary,
+                            color = if (pr.isComplete) c.textSecondary else c.accent,
+                        )
                     }
                 }
             }
@@ -344,7 +352,7 @@ fun SettingsScreen(bottomPadding: Dp, onOpenAbout: () -> Unit = {}) {
     }
 
     when (sheet) {
-        SettingsSheet.NAME -> NameSheet(s.profileName, vm::setName) { sheet = null }
+        SettingsSheet.NAME -> ProfileSheet(s.profile, vm::saveProfile) { sheet = null }
         SettingsSheet.SNOOZE -> SelectionSheet(
             "Snooze for", listOf(5, 10, 15, 20, 30), r.snoozeMinutes, { "$it minutes" },
             onSelect = { v -> vm.reminders { it.copy(snoozeMinutes = v) } }, onDismiss = { sheet = null },
@@ -584,20 +592,9 @@ private fun VariantPreview(label: String, accent: Color, bg: Color, card: Color,
     }
 }
 
-@Composable
-private fun NameSheet(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf(current) }
-    PremiumBottomSheet(
-        onDismiss = onDismiss,
-        title = "Your name",
-        leading = "Cancel" to {},
-        trailing = "Save" to { onSave(name) },
-    ) {
-        GroupedSection(footer = "Used only on this device.") {
-            FormTextField(
-                name, { name = it }, "Name",
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-            )
-        }
-    }
-}
+private fun profileSummary(p: UserProfile): String = listOfNotNull(
+    p.gender?.takeIf { it != Gender.UNDISCLOSED }?.label,
+    p.age?.let { "$it yrs" },
+    p.heightCm?.let { "$it cm" },
+    p.weightKg?.let { if (it % 1f == 0f) "${it.toInt()} kg" else String.format(Locale.US, "%.1f kg", it) },
+).joinToString(" · ").ifEmpty { "Profile complete" }

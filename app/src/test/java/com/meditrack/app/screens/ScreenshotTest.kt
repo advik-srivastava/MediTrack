@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
@@ -19,6 +20,7 @@ import com.meditrack.app.data.Medicine
 import com.meditrack.app.data.MedicineForm
 import com.meditrack.app.data.ScheduleType
 import com.meditrack.app.data.Treatment
+import com.meditrack.app.data.UserProfile
 import com.meditrack.app.data.TreatmentCategory
 import com.meditrack.app.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
@@ -67,6 +69,7 @@ class ScreenshotTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     }
 
+
     private fun shot(name: String) {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1500)
@@ -84,7 +87,11 @@ class ScreenshotTest {
 
     private fun welcomeShot(theme: ThemeMode, name: String) {
         compose.mainClock.autoAdvance = false
-        runBlocking { ApplicationProvider.getApplicationContext<MediTrackApp>().container.settings.updateAppearance { it.copy(themeMode = theme) } }
+        runBlocking {
+            val settings = ApplicationProvider.getApplicationContext<MediTrackApp>().container.settings
+            settings.updateAppearance { it.copy(themeMode = theme) }
+            settings.finishOnboarding(UserProfile(name = "Advik"))
+        }
         pumpUntil {
             compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Tap to continue", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
@@ -92,6 +99,28 @@ class ScreenshotTest {
         Thread.sleep(300)
         compose.mainClock.advanceTimeBy(2100)
         compose.onRoot().captureRoboImage("screenshots/$name.png")
+    }
+
+    @Test
+    fun onboarding() {
+        runBlocking {
+            val settings = ApplicationProvider.getApplicationContext<MediTrackApp>().container.settings
+            settings.updateAppearance { it.copy(themeMode = ThemeMode.LIGHT) }
+            settings.resetOnboarding() // DataStore outlives a single test in the same JVM
+        }
+        awaitText("Get started")
+        compose.mainClock.advanceTimeBy(3000)
+        shot("15_onboarding_intro")
+        compose.onNodeWithText("Get started").performClick()
+        compose.onNodeWithContentDescription("Your first name").performTextInput("Advik")
+        shot("16_onboarding_name")
+        compose.onNodeWithText("Continue").performClick()
+        awaitText("Nice to meet you, Advik")
+        compose.onNodeWithText("Male").performClick()
+        shot("17_onboarding_details")
+        compose.onNodeWithText("Skip for now").performClick()
+        awaitText("Today")
+        shot("18_after_onboarding_today")
     }
 
     @Test

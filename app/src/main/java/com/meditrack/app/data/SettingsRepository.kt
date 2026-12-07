@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -14,9 +15,6 @@ import com.meditrack.app.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-
-/** Shown until the user changes it in Settings. */
-const val DEFAULT_NAME = "Advik"
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
@@ -39,11 +37,49 @@ data class ReminderSettings(
     val vibrate: Boolean = true,
 )
 
+enum class Gender(val label: String) {
+    FEMALE("Female"), MALE("Male"), NON_BINARY("Non-binary"), UNDISCLOSED("Prefer not to say")
+}
+
+/** Personal details. Everything except the name is optional and stays on the device. */
+data class UserProfile(
+    val name: String = "",
+    val gender: Gender? = null,
+    val birthYear: Int? = null,
+    val heightCm: Int? = null,
+    val weightKg: Float? = null,
+) {
+    val age: Int? get() = birthYear?.let { java.time.LocalDate.now().year - it }
+    private val answered get() = listOf(name.isNotBlank(), gender != null, birthYear != null, heightCm != null, weightKg != null)
+    val completedFields: Int get() = answered.count { it }
+    val totalFields: Int get() = answered.size
+    val isComplete: Boolean get() = completedFields == totalFields
+    /** What's still missing, in plain words: "age, height and weight". */
+    val missingSummary: String get() {
+        val missing = buildList {
+            if (name.isBlank()) add("name")
+            if (gender == null) add("gender")
+            if (birthYear == null) add("age")
+            if (heightCm == null) add("height")
+            if (weightKg == null) add("weight")
+        }
+        return when (missing.size) {
+            0 -> ""
+            1 -> missing[0]
+            else -> missing.dropLast(1).joinToString(", ") + " and " + missing.last()
+        }
+    }
+}
+
 data class AppSettings(
     val appearance: AppearanceSettings = AppearanceSettings(),
     val reminders: ReminderSettings = ReminderSettings(),
-    val profileName: String = "",
-)
+    val profile: UserProfile = UserProfile(),
+    /** False until the first-launch intro and name step are done. */
+    val onboarded: Boolean = false,
+) {
+    val profileName: String get() = profile.name
+}
 
 class SettingsRepository(private val context: Context) {
     private object Keys {
@@ -60,6 +96,11 @@ class SettingsRepository(private val context: Context) {
         val maxRepeats = intPreferencesKey("max_repeats")
         val vibrate = booleanPreferencesKey("vibrate")
         val profileName = stringPreferencesKey("profile_name")
+        val gender = stringPreferencesKey("profile_gender")
+        val birthYear = intPreferencesKey("profile_birth_year")
+        val height = intPreferencesKey("profile_height_cm")
+        val weight = floatPreferencesKey("profile_weight_kg")
+        val onboarded = booleanPreferencesKey("onboarded")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -82,7 +123,15 @@ class SettingsRepository(private val context: Context) {
                 maxRepeats = p[Keys.maxRepeats] ?: reminderDefaults.maxRepeats,
                 vibrate = p[Keys.vibrate] ?: reminderDefaults.vibrate,
             ),
-            profileName = p[Keys.profileName] ?: DEFAULT_NAME,
+            profile = UserProfile(
+                name = p[Keys.profileName].orEmpty(),
+                gender = p[Keys.gender]?.let { runCatching { enumValueOf<Gender>(it) }.getOrNull() },
+                birthYear = p[Keys.birthYear],
+                heightCm = p[Keys.height],
+                weightKg = p[Keys.weight],
+            ),
+            // Anyone who already saved a name before onboarding existed skips the intro.
+            onboarded = p[Keys.onboarded] ?: !p[Keys.profileName].isNullOrBlank(),
         )
     }
 
@@ -127,6 +176,29 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setProfileName(name: String) {
         context.dataStore.edit { it[Keys.profileName] = name.trim() }
+    }
+
+    suspend fun saveProfile(profile: UserProfile) {
+        context.dataStore.edit { p ->
+            p[Keys.profileName] = profile.name.trim()
+            profile.gender?.let { p[Keys.gender] = it.name } ?: p.remove(Keys.gender)
+            profile.birthYear?.let { p[Keys.birthYear] = it } ?: p.remove(Keys.birthYear)
+            profile.heightCm?.let { p[Keys.height] = it } ?: p.remove(Keys.height)
+            profile.weightKg?.let { p[Keys.weight] = it } ?: p.remove(Keys.weight)
+        }
+    }
+
+    /** Clears the profile and shows the first-launch intro again. */
+    suspend fun resetOnboarding() {
+        context.dataStore.edit { p ->
+            listOf(Keys.profileName, Keys.gender, Keys.birthYear, Keys.height, Keys.weight).forEach { p.remove(it) }
+            p[Keys.onboarded] = false
+        }
+    }
+
+    suspend fun finishOnboarding(profile: UserProfile) {
+        saveProfile(profile)
+        context.dataStore.edit { it[Keys.onboarded] = true }
     }
 }
 
